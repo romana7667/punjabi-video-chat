@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>Random Video Chat — Demo</title>
+    <style>
+      body {
+        font-family: "Franklin Gothic Medium", "Arial Narrow", Arial, sans-serif;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding: 12px;
+      }
+      
+
+      .videos {
+        display: flex;
+        gap: 12px;
+        flex-wrap: wrap;
+        justify-content: center;
+      }
+
+      video {
+        width: 45vw;
+        max-width: 420px;
+        height: auto;
+        background: black;
+        margin: 6px;
+        border-radius: 8px;
+      }
+
+      #controls {
+        margin-top: 8px;
+      }
+
+      button {
+        margin: 0 6px;
+        padding: 8px 12px;
+        border-radius: 6px;
+        border: none;
+        background-color: #4caf50;
+        color: white;
+        cursor: pointer;
+      }
+
+      button:hover {
+        background-color: #45a049;
+      }
+
+      #status {
+        margin-bottom: 6px;
+        color: #333;
+      }
+
+      #chatBox {
+        border: 1px solid #ccc;
+        width: 90vw;
+        max-width: 420px;
+        height: 200px;
+        overflow-y: auto;
+        margin: 12px 0;
+        padding: 6px;
+        border-radius: 6px;
+      }
+
+      #chatBox p {
+        margin: 2px 0;
+      }
+
+      #chatInput {
+        width: 70%;
+        padding: 6px;
+        border-radius: 6px;
+        border: 1px solid #ccc;
+      }
+
+      @media (max-width: 500px) {
+        .videos {
+          flex-direction: column;
+          align-items: center;
+        }
+        #chatInput {
+          width: 100%;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <h2>Punjabi Video Chat — Demo</h2>
+    <p style="color: gray">Start video chat with a random partner!</p>
+
+    <div class="wave">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 320">
+        <path
+          fill="#ffd700"
+          fill-opacity="12"
+          d="M0,64L17.1,74.7C34.3,85,69,107,103,101.3C137.1,96,171,64,206,80C240,96,274,160,309,165.3C342.9,171,377,117,411,101.3C445.7,85,480,107,514,117.3C548.6,128,583,128,617,149.3C651.4,171,686,213,720,234.7C754.3,256,789,256,823,229.3C857.1,203,891,149,926,122.7C960,96,994,96,1029,80C1062.9,64,1097,32,1131,42.7C1165.7,53,1200,107,1234,106.7C1268.6,107,1303,53,1337,48C1371.4,43,1406,85,1423,106.7L1440,128L1440,320L1422.9,320C1405.7,320,1371,320,1337,320C1302.9,320,1269,320,1234,320C1200,320,1166,320,1131,320C1097.1,320,1063,320,1029,320C994.3,320,960,320,926,320C891.4,320,857,320,823,320C788.6,320,754,320,720,320C685.7,320,651,320,617,320C582.9,320,549,320,514,320C480,320,446,320,411,320C377.1,320,343,320,309,320C274.3,320,240,320,206,320C171.4,320,137,320,103,320C68.6,320,34,320,17,320L0,320Z"
+        ></path>
+      </svg>
+    </div>
+
+    <div id="status">Disconnected</div>
+
+    <div class="videos">
+      <video id="localVideo" autoplay muted playsinline></video>
+      <video id="remoteVideo" autoplay playsinline></video>
+    </div>
+
+    <div id="chatContainer">
+      <div id="chatBox"></div>
+      <input type="text" id="chatInput" placeholder="Type a message..." />
+      <button id="sendBtn">Send</button>
+    </div>
+
+    <div id="controls">
+      <button id="startBtn">Start</button>
+      <button id="nextBtn">Next</button>
+      <button id="reportBtn">Report</button>
+    </div>
+    <div>
+      <img src="./image/7872707-image-culture-of-punjab.jpg" alt="" />
+    </div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+      const socket = io();
+      const localVideo = document.getElementById("localVideo");
+      const remoteVideo = document.getElementById("remoteVideo");
+      const startBtn = document.getElementById("startBtn");
+      const nextBtn = document.getElementById("nextBtn");
+      const reportBtn = document.getElementById("reportBtn");
+      const statusEl = document.getElementById("status");
+      const chatBox = document.getElementById("chatBox");
+      const chatInput = document.getElementById("chatInput");
+      const sendBtn = document.getElementById("sendBtn");
+
+      let localStream = null;
+      let pc = null;
+      let isInitiator = false;
+      const pcConfig = {
+        iceServers: [{ urls: "stun:stun.l.google.com:19302" }],
+      };
+
+      function setStatus(t) {
+        statusEl.innerText = t;
+      }
+
+      async function startLocalStream() {
+        if (localStream) return;
+        try {
+          localStream = await navigator.mediaDevices.getUserMedia({
+            video: true,
+            audio: true,
+          });
+          localVideo.srcObject = localStream;
+        } catch (e) {
+          alert("Camera/mic access denied or not available: " + e.message);
+          throw e;
+        }
+      }
+
+      function createPeerConnection() {
+        pc = new RTCPeerConnection(pcConfig);
+        pc.onicecandidate = (e) => {
+          if (e.candidate) socket.emit("ice-candidate", e.candidate);
+        };
+        pc.ontrack = (e) => {
+          remoteVideo.srcObject = e.streams[0];
+        };
+        if (localStream) {
+          localStream.getTracks().forEach((t) => pc.addTrack(t, localStream));
+        }
+      }
+
+      // ===== CHAT HANDLER =====
+      sendBtn.onclick = () => {
+        const msg = chatInput.value.trim();
+        if (!msg || !pc) return;
+        socket.emit("chat_message", msg);
+        appendMessage("You", msg);
+        chatInput.value = "";
+      };
+
+      socket.on("chat_message", (msg) => {
+        appendMessage("Partner", msg);
+      });
+
+      function appendMessage(sender, msg) {
+        const p = document.createElement("p");
+        p.innerHTML = `<strong>${sender}:</strong> ${msg}`;
+        chatBox.appendChild(p);
+        chatBox.scrollTop = chatBox.scrollHeight;
+      }
+      // ===== END CHAT HANDLER =====
+
+      socket.on("connect", () => setStatus("Connected to signaling server"));
+      socket.on("waiting", () => setStatus("Waiting for a partner..."));
+      socket.on("matched", async (data) => {
+        setStatus("Matched! Setting up call...");
+        isInitiator = !!data.initiator;
+        try {
+          await startLocalStream();
+        } catch (e) {
+          return;
+        }
+        createPeerConnection();
+        if (isInitiator) {
+          const offer = await pc.createOffer();
+          await pc.setLocalDescription(offer);
+          socket.emit("offer", offer);
+        }
+      });
+
+      socket.on("offer", async (sdp) => {
+        if (!pc) {
+          try {
+            await startLocalStream();
+          } catch (e) {
+            return;
+          }
+          createPeerConnection();
+        }
+        await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        socket.emit("answer", answer);
+      });
+
+      socket.on("answer", async (sdp) => {
+        if (!pc) return;
+        await pc.setRemoteDescription(new RTCSessionDescription(sdp));
+      });
+
+      socket.on("ice-candidate", async (cand) => {
+        try {
+          if (pc && cand) await pc.addIceCandidate(new RTCIceCandidate(cand));
+        } catch (e) {
+          console.warn("Failed to add ICE candidate", e);
+        }
+      });
+
+      socket.on("partner_left", () => {
+        setStatus("Partner left. Click Next or Start to find new partner.");
+        cleanupPeer();
+      });
+
+      function cleanupPeer() {
+        if (pc) {
+          try {
+            pc.close();
+          } catch (e) {}
+          pc = null;
+        }
+        remoteVideo.srcObject = null;
+      }
+
+      startBtn.onclick = () => {
+        socket.emit("find_match");
+        setStatus("Looking for partner...");
+      };
+      nextBtn.onclick = () => {
+        socket.emit("next");
+        cleanupPeer();
+        setStatus("Finding next partner...");
+      };
+      reportBtn.onclick = () => {
+        socket.emit("report", { reason: "inappropriate" });
+        alert("Report sent. Thank you.");
+      };
+
+      window.addEventListener("beforeunload", () => {
+        socket.close();
+      });
+    </script>
+  </body>
+</html>
